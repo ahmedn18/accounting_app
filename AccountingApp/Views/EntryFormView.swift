@@ -5,7 +5,8 @@ struct EntryFormView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var draft = EntryDraft()
-    @State private var budgetWarning: BudgetOverrunWarning?
+    @State private var overBudgetImpact: BudgetOverrunWarning?
+    @State private var remainingBudgetImpact: BudgetOverrunWarning?
 
     var body: some View {
         NavigationStack {
@@ -60,19 +61,32 @@ struct EntryFormView: View {
                         .disabled(draft.amount <= 0 || draft.categoryName.isEmpty)
                 }
             }
-            .alert("This entry exceeds the category budget", isPresented: budgetWarningBinding) {
+            .alert("This transaction exceeds the budget", isPresented: overBudgetBinding) {
                 Button("Cancel", role: .cancel) {
-                    budgetWarning = nil
+                    overBudgetImpact = nil
                 }
                 Button("Save Anyway", role: .destructive) {
-                    persistEntry()
+                    persistEntryAndDismiss()
                 }
             } message: {
-                if let budgetWarning {
+                if let overBudgetImpact {
                     Text(
-                        "Allocated \(BudgetFormatters.currency(budgetWarning.allocated)) to \(budgetWarning.categoryName). "
-                        + "You have already spent \(BudgetFormatters.currency(budgetWarning.spent)). "
-                        + "Saving this expense would put the category \(BudgetFormatters.currency(budgetWarning.overrunAmount)) over budget."
+                        "Allocated \(BudgetFormatters.currency(overBudgetImpact.allocated)) to \(overBudgetImpact.categoryName). "
+                        + "You have already spent \(BudgetFormatters.currency(overBudgetImpact.spent)). "
+                        + "Saving this expense would put the category \(BudgetFormatters.currency(overBudgetImpact.overrunAmount)) over budget."
+                    )
+                }
+            }
+            .alert("Budget Remaining", isPresented: remainingBudgetBinding) {
+                Button("OK") {
+                    remainingBudgetImpact = nil
+                    dismiss()
+                }
+            } message: {
+                if let remainingBudgetImpact {
+                    Text(
+                        "\(remainingBudgetImpact.categoryName) has \(BudgetFormatters.currency(max(remainingBudgetImpact.remainingAfterExpense, 0))) remaining, "
+                        + "which is \(BudgetFormatters.percentage(remainingBudgetImpact.remainingPercentage)) of the allocated budget."
                     )
                 }
             }
@@ -107,12 +121,23 @@ struct EntryFormView: View {
         }
     }
 
-    private var budgetWarningBinding: Binding<Bool> {
+    private var overBudgetBinding: Binding<Bool> {
         Binding(
-            get: { budgetWarning != nil },
+            get: { overBudgetImpact != nil },
             set: { newValue in
                 if !newValue {
-                    budgetWarning = nil
+                    overBudgetImpact = nil
+                }
+            }
+        )
+    }
+
+    private var remainingBudgetBinding: Binding<Bool> {
+        Binding(
+            get: { remainingBudgetImpact != nil },
+            set: { newValue in
+                if !newValue {
+                    remainingBudgetImpact = nil
                 }
             }
         )
@@ -152,20 +177,29 @@ struct EntryFormView: View {
     }
 
     private func handleSaveTapped() {
-        if let warning = appState.budgetOverrunWarning(for: draft) {
-            budgetWarning = BudgetOverrunWarning(
-                categoryName: warning.categoryName,
-                allocated: warning.allocated,
-                spent: warning.spent,
+        if draft.kind == .expense, let impact = appState.expenseBudgetImpact(for: draft) {
+            let resolvedImpact = BudgetOverrunWarning(
+                categoryName: impact.categoryName,
+                allocated: impact.allocated,
+                spent: impact.spent,
                 incomingExpense: draft.amount
             )
+
+            if resolvedImpact.isOverBudget {
+                overBudgetImpact = resolvedImpact
+                return
+            }
+
+            if appState.addEntry(draft) {
+                remainingBudgetImpact = resolvedImpact
+            }
             return
         }
 
-        persistEntry()
+        persistEntryAndDismiss()
     }
 
-    private func persistEntry() {
+    private func persistEntryAndDismiss() {
         if appState.addEntry(draft) {
             dismiss()
         }

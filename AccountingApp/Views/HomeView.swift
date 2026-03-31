@@ -1,5 +1,20 @@
 import SwiftUI
 
+private enum HomeSectionAnchor: String {
+    case home
+    case monthAtGlance
+    case currentSession
+    case recentEntries
+}
+
+private enum HomeRowDestination: String {
+    case home = "Home"
+    case monthAtGlance = "Month at a glance"
+    case currentSession = "Current session"
+    case recentEntries = "Recent entries"
+    case statistics = "Statistics"
+}
+
 struct HomeView: View {
     @ObservedObject var appState: AppState
     @State private var isShowingSessionDeleteConfirmation = false
@@ -7,47 +22,70 @@ struct HomeView: View {
     @State private var visibleEntryFeedback: EntrySaveFeedback?
     @State private var isShowingEntryFeedback = false
     @State private var feedbackDismissTask: Task<Void, Never>?
+    @State private var selectedDestination: HomeRowDestination = .home
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HomeHeaderCard(overview: appState.overview)
-                    MainActionsCard(
-                        hasCurrentSession: appState.hasActiveSession,
-                        onCreateSession: { appState.activeSheet = .newSession },
-                        onAddEntry: { appState.activeSheet = .newEntry }
-                    )
-
-                    if let overview = appState.overview {
-                        SessionSummaryCard(
-                            overview: overview,
-                            onDeleteSession: { isShowingSessionDeleteConfirmation = true }
-                        )
-                    }
-
-                    if !appState.recentEntries.isEmpty {
-                        RecentEntriesCard(
-                            entries: Array(appState.recentEntries.prefix(5)),
-                            onDeleteEntry: { entryPendingDeletion = $0 }
-                        )
-                    }
-                }
-                .padding(20)
-            }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("Budget Tracker")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Categories") {
-                        appState.activeSheet = .categoryManager
-                    }
-                }
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    if appState.hasActiveSession || !(appState.overallStatistics?.sessionRows.isEmpty ?? true) {
-                        NavigationLink("Statistics") {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        HomeSectionNavigatorCard(
+                            selectedDestination: $selectedDestination,
+                            showsStatistics: showsStatisticsDestination,
+                            onSelectHome: { scroll(to: .home, proxy: proxy, destination: .home) },
+                            onSelectMonthAtGlance: { scroll(to: .monthAtGlance, proxy: proxy, destination: .monthAtGlance) },
+                            onSelectCurrentSession: { scroll(to: .currentSession, proxy: proxy, destination: .currentSession) },
+                            onSelectRecentEntries: { scroll(to: .recentEntries, proxy: proxy, destination: .recentEntries) }
+                        ) {
                             StatisticsView(appState: appState)
+                        }
+
+                        MainActionsCard(
+                            hasCurrentSession: appState.hasActiveSession,
+                            onCreateSession: { appState.activeSheet = .newSession },
+                            onAddEntry: { appState.activeSheet = .newEntry }
+                        )
+                        .id(HomeSectionAnchor.home.rawValue)
+
+                        HomeHeaderCard(overview: appState.overview)
+                            .id(HomeSectionAnchor.monthAtGlance.rawValue)
+
+                        if let overview = appState.overview {
+                            SessionSummaryCard(
+                                overview: overview,
+                                onDeleteSession: { isShowingSessionDeleteConfirmation = true }
+                            )
+                            .id(HomeSectionAnchor.currentSession.rawValue)
+                        } else {
+                            HomePlaceholderCard(
+                                title: "Current Session",
+                                message: "Create a month session to unlock this section."
+                            )
+                            .id(HomeSectionAnchor.currentSession.rawValue)
+                        }
+
+                        if !appState.recentEntries.isEmpty {
+                            RecentEntriesCard(
+                                entries: Array(appState.recentEntries.prefix(5)),
+                                onDeleteEntry: { entryPendingDeletion = $0 }
+                            )
+                            .id(HomeSectionAnchor.recentEntries.rawValue)
+                        } else {
+                            HomePlaceholderCard(
+                                title: "Recent Entries",
+                                message: "Your last five entries will appear here after you save them."
+                            )
+                            .id(HomeSectionAnchor.recentEntries.rawValue)
+                        }
+                    }
+                    .padding(20)
+                }
+                .background(Color(.systemGroupedBackground))
+                .navigationTitle("Budget Tracker")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Categories") {
+                            appState.activeSheet = .categoryManager
                         }
                     }
                 }
@@ -118,6 +156,10 @@ struct HomeView: View {
         }
     }
 
+    private var showsStatisticsDestination: Bool {
+        appState.hasActiveSession || !(appState.overallStatistics?.sessionRows.isEmpty ?? true)
+    }
+
     private var errorBinding: Binding<Bool> {
         Binding(
             get: { appState.errorMessage != nil },
@@ -138,6 +180,17 @@ struct HomeView: View {
                 }
             }
         )
+    }
+
+    private func scroll(
+        to anchor: HomeSectionAnchor,
+        proxy: ScrollViewProxy,
+        destination: HomeRowDestination
+    ) {
+        selectedDestination = destination
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            proxy.scrollTo(anchor.rawValue, anchor: .top)
+        }
     }
 
     private func presentEntryFeedback(_ feedback: EntrySaveFeedback?) {
@@ -170,6 +223,64 @@ struct HomeView: View {
                 }
             }
         }
+    }
+}
+
+private struct HomeSectionNavigatorCard<StatisticsDestination: View>: View {
+    @Binding var selectedDestination: HomeRowDestination
+    let showsStatistics: Bool
+    let onSelectHome: () -> Void
+    let onSelectMonthAtGlance: () -> Void
+    let onSelectCurrentSession: () -> Void
+    let onSelectRecentEntries: () -> Void
+    let statisticsDestination: () -> StatisticsDestination
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                navigatorButton(title: HomeRowDestination.home.rawValue, isSelected: selectedDestination == .home, action: onSelectHome)
+                navigatorButton(title: HomeRowDestination.monthAtGlance.rawValue, isSelected: selectedDestination == .monthAtGlance, action: onSelectMonthAtGlance)
+                navigatorButton(title: HomeRowDestination.currentSession.rawValue, isSelected: selectedDestination == .currentSession, action: onSelectCurrentSession)
+                navigatorButton(title: HomeRowDestination.recentEntries.rawValue, isSelected: selectedDestination == .recentEntries, action: onSelectRecentEntries)
+
+                if showsStatistics {
+                    NavigationLink {
+                        statisticsDestination()
+                    } label: {
+                        navigatorLabel(title: HomeRowDestination.statistics.rawValue, isSelected: selectedDestination == .statistics)
+                    }
+                    .buttonStyle(.plain)
+                    .simultaneousGesture(TapGesture().onEnded {
+                        selectedDestination = .statistics
+                    })
+                } else {
+                    navigatorLabel(title: HomeRowDestination.statistics.rawValue, isSelected: false)
+                        .opacity(0.45)
+                }
+            }
+        }
+        .padding(18)
+        .background(.background)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func navigatorButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            navigatorLabel(title: title, isSelected: isSelected)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func navigatorLabel(title: String, isSelected: Bool) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isSelected ? .white : .primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(isSelected ? Color.accentColor : Color(.secondarySystemBackground))
+            )
     }
 }
 
@@ -223,7 +334,8 @@ private struct MainActionsCard: View {
                 ActionButtonLabel(
                     title: "Create New Month Session",
                     subtitle: "Open a fresh monthly budget and mark it as current.",
-                    systemImage: "calendar.badge.plus"
+                    systemImage: "calendar.badge.plus",
+                    gradientColors: [Color.blue.opacity(0.94), Color.teal.opacity(0.88)]
                 )
             }
             .buttonStyle(.plain)
@@ -232,7 +344,8 @@ private struct MainActionsCard: View {
                 ActionButtonLabel(
                     title: "Make Entry for Current Session",
                     subtitle: "Add budget allocations, income, or spending.",
-                    systemImage: "square.and.pencil"
+                    systemImage: "square.and.pencil",
+                    gradientColors: [Color.indigo.opacity(0.9), Color.cyan.opacity(0.82)]
                 )
             }
             .buttonStyle(.plain)
@@ -325,33 +438,66 @@ private struct RecentEntriesCard: View {
     }
 }
 
+private struct HomePlaceholderCard: View {
+    let title: String
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.headline)
+            Text(message)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+}
+
 private struct ActionButtonLabel: View {
     let title: String
     let subtitle: String
     let systemImage: String
+    let gradientColors: [Color]
 
     var body: some View {
         HStack(spacing: 16) {
             Image(systemName: systemImage)
                 .font(.title2)
+                .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .background(Color.accentColor.opacity(0.12))
+                .background(Color.white.opacity(0.18))
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.headline)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
                 Text(subtitle)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.88))
             }
 
             Spacer()
         }
         .padding(18)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: gradientColors,
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.white.opacity(0.95), lineWidth: 1.2)
+        )
+        .shadow(color: gradientColors.first?.opacity(0.24) ?? .clear, radius: 16, y: 10)
     }
 }
 

@@ -211,8 +211,24 @@ struct BudgetOverrunWarning: Equatable {
     let spent: Double
     let incomingExpense: Double
 
+    var isOverBudget: Bool {
+        projectedSpent > allocated
+    }
+
     var projectedSpent: Double {
         spent + incomingExpense
+    }
+
+    var remainingAfterExpense: Double {
+        allocated - projectedSpent
+    }
+
+    var remainingPercentage: Double {
+        guard allocated > 0 else {
+            return 0
+        }
+
+        return max(min(remainingAfterExpense / allocated, 1), 0)
     }
 
     var overrunAmount: Double {
@@ -234,5 +250,9 @@ enum BudgetFormatters {
 
     static func currency(_ value: Double) -> String {
         value.formatted(.currency(code: currencyCode))
+    }
+
+    static func percentage(_ value: Double) -> String {
+        value.formatted(.percent.precision(.fractionLength(0)))
     }
 }

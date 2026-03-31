@@ -99,7 +99,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    func budgetOverrunWarning(for draft: EntryDraft) -> BudgetOverrunWarning? {
+    func expenseBudgetImpact(for draft: EntryDraft) -> BudgetOverrunWarning? {
         guard draft.kind == .expense, let session = currentSession else {
             return nil
         }
@@ -113,7 +113,7 @@ final class AppState: ObservableObject {
                 incomingExpense: draft.amount
             )
 
-            return warning.projectedSpent > warning.allocated ? warning : nil
+            return warning
         } catch {
             errorMessage = error.localizedDescription
             return nil
