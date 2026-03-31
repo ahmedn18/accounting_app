@@ -1,88 +1,123 @@
 import SwiftUI
 
-private enum HomeSectionAnchor: String {
+private enum DashboardTab: Hashable {
     case home
     case monthAtGlance
     case currentSession
     case recentEntries
-}
+    case statistics
 
-private enum HomeRowDestination: String {
-    case home = "Home"
-    case monthAtGlance = "Month at a glance"
-    case currentSession = "Current session"
-    case recentEntries = "Recent entries"
-    case statistics = "Statistics"
+    var title: String {
+        switch self {
+        case .home:
+            "Home"
+        case .monthAtGlance:
+            "Month at a glance"
+        case .currentSession:
+            "Current session"
+        case .recentEntries:
+            "Recent entries"
+        case .statistics:
+            "Statistics"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .home:
+            "house.fill"
+        case .monthAtGlance:
+            "calendar"
+        case .currentSession:
+            "wallet.pass.fill"
+        case .recentEntries:
+            "clock.fill"
+        case .statistics:
+            "chart.pie.fill"
+        }
+    }
 }
 
 struct HomeView: View {
     @ObservedObject var appState: AppState
+    @State private var selectedTab: DashboardTab = .home
     @State private var isShowingSessionDeleteConfirmation = false
     @State private var entryPendingDeletion: BudgetEntry?
     @State private var visibleEntryFeedback: EntrySaveFeedback?
     @State private var isShowingEntryFeedback = false
     @State private var feedbackDismissTask: Task<Void, Never>?
-    @State private var selectedDestination: HomeRowDestination = .home
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        HomeSectionNavigatorCard(
-                            selectedDestination: $selectedDestination,
-                            showsStatistics: showsStatisticsDestination,
-                            onSelectHome: { scroll(to: .home, proxy: proxy, destination: .home) },
-                            onSelectMonthAtGlance: { scroll(to: .monthAtGlance, proxy: proxy, destination: .monthAtGlance) },
-                            onSelectCurrentSession: { scroll(to: .currentSession, proxy: proxy, destination: .currentSession) },
-                            onSelectRecentEntries: { scroll(to: .recentEntries, proxy: proxy, destination: .recentEntries) }
-                        ) {
-                            StatisticsView(appState: appState)
-                        }
-
-                        MainActionsCard(
-                            hasCurrentSession: appState.hasActiveSession,
-                            onCreateSession: { appState.activeSheet = .newSession },
-                            onAddEntry: { appState.activeSheet = .newEntry }
-                        )
-                        .id(HomeSectionAnchor.home.rawValue)
-
-                        HomeHeaderCard(overview: appState.overview)
-                            .id(HomeSectionAnchor.monthAtGlance.rawValue)
-
-                        if let overview = appState.overview {
-                            SessionSummaryCard(
-                                overview: overview,
-                                onDeleteSession: { isShowingSessionDeleteConfirmation = true }
-                            )
-                            .id(HomeSectionAnchor.currentSession.rawValue)
-                        } else {
-                            HomePlaceholderCard(
-                                title: "Current Session",
-                                message: "Create a month session to unlock this section."
-                            )
-                            .id(HomeSectionAnchor.currentSession.rawValue)
-                        }
-
-                        if !appState.recentEntries.isEmpty {
-                            RecentEntriesCard(
-                                entries: Array(appState.recentEntries.prefix(5)),
-                                onDeleteEntry: { entryPendingDeletion = $0 }
-                            )
-                            .id(HomeSectionAnchor.recentEntries.rawValue)
-                        } else {
-                            HomePlaceholderCard(
-                                title: "Recent Entries",
-                                message: "Your last five entries will appear here after you save them."
-                            )
-                            .id(HomeSectionAnchor.recentEntries.rawValue)
-                        }
-                    }
-                    .padding(20)
+            TabView(selection: $selectedTab) {
+                DashboardScrollPage {
+                    MainActionsCard(
+                        hasCurrentSession: appState.hasActiveSession,
+                        onCreateSession: { appState.activeSheet = .newSession },
+                        onAddEntry: { appState.activeSheet = .newEntry }
+                    )
                 }
-                .background(Color(.systemGroupedBackground))
-                .navigationTitle("Budget Tracker")
-                .toolbar {
+                .navigationTitle("Home")
+                .tag(DashboardTab.home)
+                .tabItem {
+                    Label("Home", systemImage: DashboardTab.home.systemImage)
+                }
+
+                DashboardScrollPage {
+                    HomeHeaderCard(overview: appState.overview)
+                }
+                .navigationTitle("Month at a glance")
+                .tag(DashboardTab.monthAtGlance)
+                .tabItem {
+                    Label("At a glance", systemImage: DashboardTab.monthAtGlance.systemImage)
+                }
+
+                DashboardScrollPage {
+                    if let overview = appState.overview {
+                        SessionSummaryCard(
+                            overview: overview,
+                            onDeleteSession: { isShowingSessionDeleteConfirmation = true }
+                        )
+                    } else {
+                        HomePlaceholderCard(
+                            title: "Current Session",
+                            message: "Create a month session to unlock this section."
+                        )
+                    }
+                }
+                .navigationTitle("Current session")
+                .tag(DashboardTab.currentSession)
+                .tabItem {
+                    Label("Session", systemImage: DashboardTab.currentSession.systemImage)
+                }
+
+                DashboardScrollPage {
+                    if !appState.recentEntries.isEmpty {
+                        RecentEntriesCard(
+                            entries: Array(appState.recentEntries.prefix(5)),
+                            onDeleteEntry: { entryPendingDeletion = $0 }
+                        )
+                    } else {
+                        HomePlaceholderCard(
+                            title: "Recent Entries",
+                            message: "Your last five entries will appear here after you save them."
+                        )
+                    }
+                }
+                .navigationTitle("Recent entries")
+                .tag(DashboardTab.recentEntries)
+                .tabItem {
+                    Label("Recent", systemImage: DashboardTab.recentEntries.systemImage)
+                }
+
+                StatisticsView(appState: appState)
+                    .tag(DashboardTab.statistics)
+                    .tabItem {
+                        Label("Statistics", systemImage: DashboardTab.statistics.systemImage)
+                    }
+            }
+            .toolbar {
+                if selectedTab != .statistics {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Categories") {
                             appState.activeSheet = .categoryManager
@@ -156,10 +191,6 @@ struct HomeView: View {
         }
     }
 
-    private var showsStatisticsDestination: Bool {
-        appState.hasActiveSession || !(appState.overallStatistics?.sessionRows.isEmpty ?? true)
-    }
-
     private var errorBinding: Binding<Bool> {
         Binding(
             get: { appState.errorMessage != nil },
@@ -180,17 +211,6 @@ struct HomeView: View {
                 }
             }
         )
-    }
-
-    private func scroll(
-        to anchor: HomeSectionAnchor,
-        proxy: ScrollViewProxy,
-        destination: HomeRowDestination
-    ) {
-        selectedDestination = destination
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-            proxy.scrollTo(anchor.rawValue, anchor: .top)
-        }
     }
 
     private func presentEntryFeedback(_ feedback: EntrySaveFeedback?) {
@@ -226,61 +246,17 @@ struct HomeView: View {
     }
 }
 
-private struct HomeSectionNavigatorCard<StatisticsDestination: View>: View {
-    @Binding var selectedDestination: HomeRowDestination
-    let showsStatistics: Bool
-    let onSelectHome: () -> Void
-    let onSelectMonthAtGlance: () -> Void
-    let onSelectCurrentSession: () -> Void
-    let onSelectRecentEntries: () -> Void
-    let statisticsDestination: () -> StatisticsDestination
+private struct DashboardScrollPage<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                navigatorButton(title: HomeRowDestination.home.rawValue, isSelected: selectedDestination == .home, action: onSelectHome)
-                navigatorButton(title: HomeRowDestination.monthAtGlance.rawValue, isSelected: selectedDestination == .monthAtGlance, action: onSelectMonthAtGlance)
-                navigatorButton(title: HomeRowDestination.currentSession.rawValue, isSelected: selectedDestination == .currentSession, action: onSelectCurrentSession)
-                navigatorButton(title: HomeRowDestination.recentEntries.rawValue, isSelected: selectedDestination == .recentEntries, action: onSelectRecentEntries)
-
-                if showsStatistics {
-                    NavigationLink {
-                        statisticsDestination()
-                    } label: {
-                        navigatorLabel(title: HomeRowDestination.statistics.rawValue, isSelected: selectedDestination == .statistics)
-                    }
-                    .buttonStyle(.plain)
-                    .simultaneousGesture(TapGesture().onEnded {
-                        selectedDestination = .statistics
-                    })
-                } else {
-                    navigatorLabel(title: HomeRowDestination.statistics.rawValue, isSelected: false)
-                        .opacity(0.45)
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                content
             }
+            .padding(20)
         }
-        .padding(18)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    private func navigatorButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            navigatorLabel(title: title, isSelected: isSelected)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func navigatorLabel(title: String, isSelected: Bool) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(isSelected ? .white : .primary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(isSelected ? Color.accentColor : Color(.secondarySystemBackground))
-            )
+        .background(Color(.systemGroupedBackground))
     }
 }
 
