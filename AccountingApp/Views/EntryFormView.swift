@@ -110,7 +110,3 @@ struct EntryFormView: View {
         dismiss()
     }
 }
-
-#Preview {
-    EntryFormView(appState: AppState(databaseFactory: { try SQLiteDatabase(fileName: "preview-entry.sqlite") }))
-}

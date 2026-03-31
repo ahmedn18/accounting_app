@@ -1,9 +1,8 @@
+import Combine
 import Foundation
-import Observation
 
 @MainActor
-@Observable
-final class AppState {
+final class AppState: ObservableObject {
     enum ActiveSheet: String, Identifiable {
         case newSession
         case newEntry
@@ -13,12 +12,12 @@ final class AppState {
 
     private let database: SQLiteDatabase
 
-    var currentSession: MonthSession?
-    var overview: SessionOverview?
-    var statistics: StatisticsSnapshot?
-    var recentEntries: [BudgetEntry] = []
-    var activeSheet: ActiveSheet?
-    var errorMessage: String?
+    @Published var currentSession: MonthSession?
+    @Published var overview: SessionOverview?
+    @Published var statistics: StatisticsSnapshot?
+    @Published var recentEntries: [BudgetEntry] = []
+    @Published var activeSheet: ActiveSheet?
+    @Published var errorMessage: String?
 
     init(databaseFactory: () throws -> SQLiteDatabase = { try SQLiteDatabase() }) {
         do {

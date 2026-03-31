@@ -46,7 +46,3 @@ struct NewSessionView: View {
         dismiss()
     }
 }
-
-#Preview {
-    NewSessionView(appState: AppState(databaseFactory: { try SQLiteDatabase(fileName: "preview-new-session.sqlite") }))
-}

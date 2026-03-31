@@ -170,9 +170,3 @@ private struct EmptyStatsCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
-
-#Preview {
-    NavigationStack {
-        StatisticsView(statistics: nil, overview: nil)
-    }
-}

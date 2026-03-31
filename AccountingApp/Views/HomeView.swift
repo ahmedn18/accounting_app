@@ -1,8 +1,7 @@
-import Observation
 import SwiftUI
 
 struct HomeView: View {
-    @Bindable var appState: AppState
+    @ObservedObject var appState: AppState
 
     var body: some View {
         NavigationStack {
@@ -249,8 +248,4 @@ private struct MetricTile: View {
         .background(tint.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
-}
-
-#Preview {
-    HomeView(appState: AppState(databaseFactory: { try SQLiteDatabase(fileName: "preview.sqlite") }))
 }
