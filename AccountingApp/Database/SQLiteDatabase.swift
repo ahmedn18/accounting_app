@@ -163,6 +163,57 @@ final class SQLiteDatabase {
         }
     }
 
+    func deleteEntry(id: Int64) throws {
+        let sql = "DELETE FROM entries WHERE id = ?;"
+
+        try withStatement(sql) { statement in
+            sqlite3_bind_int64(statement, 1, id)
+
+            guard sqlite3_step(statement) == SQLITE_DONE else {
+                throw DatabaseError.execute(errorMessage)
+            }
+        }
+    }
+
+    func deleteSession(id: Int64) throws {
+        let isCurrentSession = try fetchCurrentSession()?.id == id
+
+        try execute(sql: "BEGIN IMMEDIATE TRANSACTION;")
+
+        do {
+            let deleteSQL = "DELETE FROM sessions WHERE id = ?;"
+
+            try withStatement(deleteSQL) { statement in
+                sqlite3_bind_int64(statement, 1, id)
+
+                guard sqlite3_step(statement) == SQLITE_DONE else {
+                    throw DatabaseError.execute(errorMessage)
+                }
+            }
+
+            if isCurrentSession {
+                try execute(sql: "UPDATE sessions SET is_current = 0;")
+
+                if let replacementID = try fetchLatestSessionID() {
+                    let makeCurrentSQL = "UPDATE sessions SET is_current = 1 WHERE id = ?;"
+
+                    try withStatement(makeCurrentSQL) { statement in
+                        sqlite3_bind_int64(statement, 1, replacementID)
+
+                        guard sqlite3_step(statement) == SQLITE_DONE else {
+                            throw DatabaseError.execute(errorMessage)
+                        }
+                    }
+                }
+            }
+
+            try execute(sql: "COMMIT;")
+        } catch {
+            try? execute(sql: "ROLLBACK;")
+            throw error
+        }
+    }
+
     func fetchOverview(sessionID: Int64) throws -> SessionOverview {
         guard let session = try fetchSession(id: sessionID) else {
             throw DatabaseError.missingCurrentSession
@@ -271,6 +322,23 @@ final class SQLiteDatabase {
             }
 
             return try readSession(from: statement)
+        }
+    }
+
+    private func fetchLatestSessionID() throws -> Int64? {
+        let sql = """
+        SELECT id
+        FROM sessions
+        ORDER BY month_start DESC, created_at DESC
+        LIMIT 1;
+        """
+
+        return try withStatement(sql) { statement in
+            guard sqlite3_step(statement) == SQLITE_ROW else {
+                return nil
+            }
+
+            return sqlite3_column_int64(statement, 0)
         }
     }
 

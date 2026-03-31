@@ -2,6 +2,8 @@ import SwiftUI
 
 struct HomeView: View {
     @ObservedObject var appState: AppState
+    @State private var isShowingSessionDeleteConfirmation = false
+    @State private var entryPendingDeletion: BudgetEntry?
 
     var body: some View {
         NavigationStack {
@@ -15,11 +17,17 @@ struct HomeView: View {
                     )
 
                     if let overview = appState.overview {
-                        SessionSummaryCard(overview: overview)
+                        SessionSummaryCard(
+                            overview: overview,
+                            onDeleteSession: { isShowingSessionDeleteConfirmation = true }
+                        )
                     }
 
                     if !appState.recentEntries.isEmpty {
-                        RecentEntriesCard(entries: Array(appState.recentEntries.prefix(5)))
+                        RecentEntriesCard(
+                            entries: Array(appState.recentEntries.prefix(5)),
+                            onDeleteEntry: { entryPendingDeletion = $0 }
+                        )
                     }
                 }
                 .padding(20)
@@ -48,6 +56,36 @@ struct HomeView: View {
             } message: {
                 Text(appState.errorMessage ?? "Unknown error")
             }
+            .confirmationDialog(
+                "Delete current session?",
+                isPresented: $isShowingSessionDeleteConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Session", role: .destructive) {
+                    appState.deleteCurrentSession()
+                }
+                Button("Cancel", role: .cancel) {
+                }
+            } message: {
+                Text("This removes the current month session and all entries inside it.")
+            }
+            .confirmationDialog(
+                "Delete entry?",
+                isPresented: entryDeletionBinding,
+                titleVisibility: .visible
+            ) {
+                if let entry = entryPendingDeletion {
+                    Button("Delete \(entry.title)", role: .destructive) {
+                        appState.deleteEntry(entry)
+                        entryPendingDeletion = nil
+                    }
+                }
+                Button("Cancel", role: .cancel) {
+                    entryPendingDeletion = nil
+                }
+            } message: {
+                Text("Deleting an entry immediately updates this session's totals and statistics.")
+            }
             .onAppear {
                 appState.refresh()
             }
@@ -60,6 +98,17 @@ struct HomeView: View {
             set: { newValue in
                 if !newValue {
                     appState.dismissError()
+                }
+            }
+        )
+    }
+
+    private var entryDeletionBinding: Binding<Bool> {
+        Binding(
+            get: { entryPendingDeletion != nil },
+            set: { newValue in
+                if !newValue {
+                    entryPendingDeletion = nil
                 }
             }
         )
@@ -137,11 +186,22 @@ private struct MainActionsCard: View {
 
 private struct SessionSummaryCard: View {
     let overview: SessionOverview
+    let onDeleteSession: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Current Session")
-                .font(.headline)
+            HStack {
+                Text("Current Session")
+                    .font(.headline)
+
+                Spacer()
+
+                Button(role: .destructive, action: onDeleteSession) {
+                    Label("Delete", systemImage: "trash")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+            }
 
             Text(overview.session.title)
                 .font(.title3.weight(.semibold))
@@ -161,6 +221,7 @@ private struct SessionSummaryCard: View {
 
 private struct RecentEntriesCard: View {
     let entries: [BudgetEntry]
+    let onDeleteEntry: (BudgetEntry) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -185,6 +246,13 @@ private struct RecentEntriesCard: View {
                         Text(entry.entryDate.formatted(date: .abbreviated, time: .omitted))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        Button(role: .destructive) {
+                            onDeleteEntry(entry)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderless)
                     }
                 }
 

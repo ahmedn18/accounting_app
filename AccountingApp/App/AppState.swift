@@ -78,6 +78,29 @@ final class AppState: ObservableObject {
         }
     }
 
+    func deleteEntry(_ entry: BudgetEntry) {
+        do {
+            try database.deleteEntry(id: entry.id)
+            refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func deleteCurrentSession() {
+        guard let session = currentSession else {
+            errorMessage = "There is no current session to delete."
+            return
+        }
+
+        do {
+            try database.deleteSession(id: session.id)
+            refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func dismissError() {
         errorMessage = nil
     }
