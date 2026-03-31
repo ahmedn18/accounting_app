@@ -16,6 +16,10 @@
 		000000000000000000000107 /* NewSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000207 /* NewSessionView.swift */; };
 		000000000000000000000108 /* StatisticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000208 /* StatisticsView.swift */; };
 		000000000000000000000109 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000210 /* Assets.xcassets */; };
+		00000000000000000000010A /* CategorySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000020A /* CategorySettingsView.swift */; };
+		00000000000000000000010B /* OverallStatisticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000020B /* OverallStatisticsView.swift */; };
+		00000000000000000000010C /* EntrySuccessFeedbackPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000020C /* EntrySuccessFeedbackPlayer.swift */; };
+		00000000000000000000010D /* entry-success.wav in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000020D /* entry-success.wav */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -29,6 +33,10 @@
 		000000000000000000000208 /* StatisticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatisticsView.swift; sourceTree = "<group>"; };
 		000000000000000000000209 /* AccountingApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AccountingApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000210 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		00000000000000000000020A /* CategorySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategorySettingsView.swift; sourceTree = "<group>"; };
+		00000000000000000000020B /* OverallStatisticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverallStatisticsView.swift; sourceTree = "<group>"; };
+		00000000000000000000020C /* EntrySuccessFeedbackPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntrySuccessFeedbackPlayer.swift; sourceTree = "<group>"; };
+		00000000000000000000020D /* entry-success.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "entry-success.wav"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -75,6 +83,7 @@
 			children = (
 				000000000000000000000201 /* AccountingApp.swift */,
 				000000000000000000000202 /* AppState.swift */,
+				00000000000000000000020C /* EntrySuccessFeedbackPlayer.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -102,6 +111,8 @@
 				000000000000000000000206 /* HomeView.swift */,
 				000000000000000000000207 /* NewSessionView.swift */,
 				000000000000000000000208 /* StatisticsView.swift */,
+				00000000000000000000020A /* CategorySettingsView.swift */,
+				00000000000000000000020B /* OverallStatisticsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -110,6 +121,7 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000210 /* Assets.xcassets */,
+				00000000000000000000020D /* entry-success.wav */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -173,6 +185,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000109 /* Assets.xcassets in Resources */,
+				00000000000000000000010D /* entry-success.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -191,6 +204,9 @@
 				000000000000000000000106 /* HomeView.swift in Sources */,
 				000000000000000000000107 /* NewSessionView.swift in Sources */,
 				000000000000000000000108 /* StatisticsView.swift in Sources */,
+				00000000000000000000010A /* CategorySettingsView.swift in Sources */,
+				00000000000000000000010B /* OverallStatisticsView.swift in Sources */,
+				00000000000000000000010C /* EntrySuccessFeedbackPlayer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -4,6 +4,9 @@ struct HomeView: View {
     @ObservedObject var appState: AppState
     @State private var isShowingSessionDeleteConfirmation = false
     @State private var entryPendingDeletion: BudgetEntry?
+    @State private var visibleEntryFeedback: EntrySaveFeedback?
+    @State private var isShowingEntryFeedback = false
+    @State private var feedbackDismissTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -35,9 +38,17 @@ struct HomeView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Budget Tracker")
             .toolbar {
-                if appState.hasActiveSession {
-                    NavigationLink("Statistics") {
-                        StatisticsView(statistics: appState.statistics, overview: appState.overview)
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Categories") {
+                        appState.activeSheet = .categoryManager
+                    }
+                }
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    if appState.hasActiveSession || !(appState.overallStatistics?.sessionRows.isEmpty ?? true) {
+                        NavigationLink("Statistics") {
+                            StatisticsView(appState: appState)
+                        }
                     }
                 }
             }
@@ -47,6 +58,10 @@ struct HomeView: View {
                     NewSessionView(appState: appState)
                 case .newEntry:
                     EntryFormView(appState: appState)
+                case .categoryManager:
+                    NavigationStack {
+                        CategorySettingsView(appState: appState, showsCloseButton: true)
+                    }
                 }
             }
             .alert("Something went wrong", isPresented: errorBinding) {
@@ -86,6 +101,17 @@ struct HomeView: View {
             } message: {
                 Text("Deleting an entry immediately updates this session's totals and statistics.")
             }
+            .overlay(alignment: .top) {
+                if let feedback = visibleEntryFeedback, isShowingEntryFeedback {
+                    EntrySavedFeedbackToast(feedback: feedback)
+                        .padding(.top, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .sensoryFeedback(.success, trigger: appState.entryFeedbackCounter)
+            .onChange(of: appState.latestEntryFeedback) { _, feedback in
+                presentEntryFeedback(feedback)
+            }
             .onAppear {
                 appState.refresh()
             }
@@ -112,6 +138,38 @@ struct HomeView: View {
                 }
             }
         )
+    }
+
+    private func presentEntryFeedback(_ feedback: EntrySaveFeedback?) {
+        guard let feedback else {
+            return
+        }
+
+        feedbackDismissTask?.cancel()
+        visibleEntryFeedback = feedback
+
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+            isShowingEntryFeedback = true
+        }
+
+        feedbackDismissTask = Task {
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else {
+                return
+            }
+
+            await MainActor.run {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    isShowingEntryFeedback = false
+                }
+
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    visibleEntryFeedback = nil
+                    appState.clearEntryFeedback()
+                }
+            }
+        }
     }
 }
 
@@ -315,5 +373,42 @@ private struct MetricTile: View {
         .padding(16)
         .background(tint.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private struct EntrySavedFeedbackToast: View {
+    let feedback: EntrySaveFeedback
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.title2)
+                .foregroundStyle(.white)
+                .symbolEffect(.bounce, value: feedback.id)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Transaction Saved")
+                    .font(.headline.weight(.semibold))
+                Text("\(feedback.categoryName) • \(BudgetFormatters.currency(feedback.amount))")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.88))
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.green.opacity(0.95), Color.teal.opacity(0.88)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        )
+        .padding(.horizontal, 20)
+        .shadow(color: .black.opacity(0.15), radius: 18, y: 10)
     }
 }

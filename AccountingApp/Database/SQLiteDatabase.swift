@@ -6,7 +6,10 @@ enum DatabaseError: LocalizedError {
     case prepare(String)
     case execute(String)
     case missingCurrentSession
+    case missingCategory
     case duplicateMonthSession
+    case duplicateCategory
+    case cannotDeleteLastCategory(CategoryKind)
 
     var errorDescription: String? {
         switch self {
@@ -18,8 +21,14 @@ enum DatabaseError: LocalizedError {
             "Database operation failed: \(message)"
         case .missingCurrentSession:
             "No current session was found."
+        case .missingCategory:
+            "The selected category could not be found."
         case .duplicateMonthSession:
             "A session already exists for this month."
+        case .duplicateCategory:
+            "A category with this name already exists."
+        case let .cannotDeleteLastCategory(kind):
+            "Keep at least one \(kind.label.lowercased()) category in the app."
         }
     }
 }
@@ -41,6 +50,7 @@ final class SQLiteDatabase {
         db = handle
         try configureDatabase()
         try createSchema()
+        try seedDefaultCategoriesIfNeeded()
     }
 
     deinit {
@@ -61,6 +71,125 @@ final class SQLiteDatabase {
             }
 
             return try readSession(from: statement)
+        }
+    }
+
+    func fetchCategories(kind: CategoryKind) throws -> [CategoryDefinition] {
+        let sql = """
+        SELECT id, name, kind
+        FROM categories
+        WHERE kind = ?
+        ORDER BY name COLLATE NOCASE ASC, id ASC;
+        """
+
+        return try withStatement(sql) { statement in
+            sqlite3_bind_text(statement, 1, kind.rawValue, -1, transient)
+
+            var rows: [CategoryDefinition] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                rows.append(try readCategory(from: statement))
+            }
+
+            return rows
+        }
+    }
+
+    func createCategory(name: String, kind: CategoryKind) throws -> CategoryDefinition {
+        let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sql = """
+        INSERT INTO categories (name, kind, created_at)
+        VALUES (?, ?, ?);
+        """
+
+        return try withStatement(sql) { statement in
+            sqlite3_bind_text(statement, 1, normalizedName, -1, transient)
+            sqlite3_bind_text(statement, 2, kind.rawValue, -1, transient)
+            sqlite3_bind_double(statement, 3, Date().timeIntervalSince1970)
+
+            let result = sqlite3_step(statement)
+            guard result == SQLITE_DONE else {
+                if sqlite3_errcode(db) == SQLITE_CONSTRAINT {
+                    throw DatabaseError.duplicateCategory
+                }
+                throw DatabaseError.execute(errorMessage)
+            }
+
+            return CategoryDefinition(
+                id: sqlite3_last_insert_rowid(db),
+                name: normalizedName,
+                kind: kind
+            )
+        }
+    }
+
+    func renameCategory(id: Int64, to newName: String) throws {
+        let normalizedName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let category = try fetchCategory(id: id)
+
+        try execute(sql: "BEGIN IMMEDIATE TRANSACTION;")
+
+        do {
+            let updateCategorySQL = "UPDATE categories SET name = ? WHERE id = ?;"
+            try withStatement(updateCategorySQL) { statement in
+                sqlite3_bind_text(statement, 1, normalizedName, -1, transient)
+                sqlite3_bind_int64(statement, 2, id)
+
+                let result = sqlite3_step(statement)
+                guard result == SQLITE_DONE else {
+                    if sqlite3_errcode(db) == SQLITE_CONSTRAINT {
+                        throw DatabaseError.duplicateCategory
+                    }
+                    throw DatabaseError.execute(errorMessage)
+                }
+            }
+
+            let entryKinds = category.kind == .expense ? ["expense", "allocation"] : ["income"]
+            let updateEntriesSQL = """
+            UPDATE entries
+            SET category = ?
+            WHERE category = ? AND kind IN (\(entryKinds.map { "'\($0)'" }.joined(separator: ", ")));
+            """
+
+            try withStatement(updateEntriesSQL) { statement in
+                sqlite3_bind_text(statement, 1, normalizedName, -1, transient)
+                sqlite3_bind_text(statement, 2, category.name, -1, transient)
+
+                guard sqlite3_step(statement) == SQLITE_DONE else {
+                    throw DatabaseError.execute(errorMessage)
+                }
+            }
+
+            try execute(sql: "COMMIT;")
+        } catch {
+            try? execute(sql: "ROLLBACK;")
+            throw error
+        }
+    }
+
+    func deleteCategory(id: Int64) throws {
+        let category = try fetchCategory(id: id)
+        let countSQL = "SELECT COUNT(*) FROM categories WHERE kind = ?;"
+
+        let categoryCount = try withStatement(countSQL) { statement in
+            sqlite3_bind_text(statement, 1, category.kind.rawValue, -1, transient)
+            guard sqlite3_step(statement) == SQLITE_ROW else {
+                throw DatabaseError.execute(errorMessage)
+            }
+
+            return Int(sqlite3_column_int(statement, 0))
+        }
+
+        guard categoryCount > 1 else {
+            throw DatabaseError.cannotDeleteLastCategory(category.kind)
+        }
+
+        let sql = "DELETE FROM categories WHERE id = ?;"
+        try withStatement(sql) { statement in
+            sqlite3_bind_int64(statement, 1, id)
+
+            guard sqlite3_step(statement) == SQLITE_DONE else {
+                throw DatabaseError.execute(errorMessage)
+            }
         }
     }
 
@@ -249,6 +378,32 @@ final class SQLiteDatabase {
         }
     }
 
+    func fetchBudgetStatus(sessionID: Int64, categoryName: String) throws -> BudgetOverrunWarning {
+        let sql = """
+        SELECT
+            COALESCE(SUM(CASE WHEN kind = 'allocation' THEN amount END), 0),
+            COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount END), 0)
+        FROM entries
+        WHERE session_id = ? AND category = ? AND kind IN ('allocation', 'expense');
+        """
+
+        return try withStatement(sql) { statement in
+            sqlite3_bind_int64(statement, 1, sessionID)
+            sqlite3_bind_text(statement, 2, categoryName, -1, transient)
+
+            guard sqlite3_step(statement) == SQLITE_ROW else {
+                throw DatabaseError.execute(errorMessage)
+            }
+
+            return BudgetOverrunWarning(
+                categoryName: categoryName,
+                allocated: sqlite3_column_double(statement, 0),
+                spent: sqlite3_column_double(statement, 1),
+                incomingExpense: 0
+            )
+        }
+    }
+
     func fetchStatistics(sessionID: Int64) throws -> StatisticsSnapshot {
         let categoryTotalsSQL = """
         SELECT
@@ -256,13 +411,14 @@ final class SQLiteDatabase {
             COALESCE(SUM(CASE WHEN kind = 'allocation' THEN amount END), 0) AS allocated,
             COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount END), 0) AS spent
         FROM entries
-        WHERE session_id = ?
+        WHERE session_id = ? AND kind IN ('allocation', 'expense')
         GROUP BY category;
         """
 
-        var byCategory: [ExpenseCategory: CategoryBudgetRemaining] = Dictionary(
-            uniqueKeysWithValues: ExpenseCategory.allCases.map { category in
-                (category, CategoryBudgetRemaining(category: category, allocated: 0, spent: 0))
+        let categoryNames = try fetchExpenseCategoryNames(for: sessionID)
+        var byCategory: [String: CategoryBudgetRemaining] = Dictionary(
+            uniqueKeysWithValues: categoryNames.map { name in
+                (name, CategoryBudgetRemaining(categoryName: name, allocated: 0, spent: 0))
             }
         )
 
@@ -271,19 +427,19 @@ final class SQLiteDatabase {
 
             while sqlite3_step(statement) == SQLITE_ROW {
                 let categoryName = text(at: 0, from: statement)
-                guard let category = ExpenseCategory(rawValue: categoryName) else {
-                    continue
-                }
-
                 let allocated = sqlite3_column_double(statement, 1)
                 let spent = sqlite3_column_double(statement, 2)
-                byCategory[category] = CategoryBudgetRemaining(category: category, allocated: allocated, spent: spent)
+                byCategory[categoryName] = CategoryBudgetRemaining(
+                    categoryName: categoryName,
+                    allocated: allocated,
+                    spent: spent
+                )
             }
         }
 
         let expenseBreakdowns = byCategory.values
             .map { category in
-                ExpenseBreakdown(category: category.category, amount: category.spent, share: 0)
+                ExpenseBreakdown(categoryName: category.categoryName, amount: category.spent, share: 0)
             }
             .filter { $0.amount > 0 }
             .sorted { $0.amount > $1.amount }
@@ -291,7 +447,7 @@ final class SQLiteDatabase {
         let totalSpent = expenseBreakdowns.reduce(0) { $0 + $1.amount }
         let normalizedBreakdowns = expenseBreakdowns.map { item in
             ExpenseBreakdown(
-                category: item.category,
+                categoryName: item.categoryName,
                 amount: item.amount,
                 share: totalSpent == 0 ? 0 : item.amount / totalSpent
             )
@@ -301,10 +457,51 @@ final class SQLiteDatabase {
 
         return StatisticsSnapshot(
             totalRemaining: overview.totalRemaining,
-            remainingByCategory: ExpenseCategory.allCases.compactMap { byCategory[$0] },
+            remainingByCategory: categoryNames.compactMap { byCategory[$0] },
             expenseShares: normalizedBreakdowns,
             topExpenseCategories: Array(normalizedBreakdowns.prefix(3))
         )
+    }
+
+    func fetchOverallStatistics() throws -> OverallStatisticsSnapshot {
+        let categories = try fetchOverallExpenseCategoryNames()
+        let sessions = try fetchAllSessions()
+
+        let sql = """
+        SELECT
+            session_id,
+            category,
+            COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount END), 0) AS spent,
+            COALESCE(SUM(CASE WHEN kind = 'allocation' THEN amount END), 0) AS allocated
+        FROM entries
+        WHERE kind IN ('expense', 'allocation')
+        GROUP BY session_id, category;
+        """
+
+        var spentBySession: [Int64: [String: Double]] = [:]
+        var allocatedBySession: [Int64: [String: Double]] = [:]
+
+        try withStatement(sql) { statement in
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let sessionID = sqlite3_column_int64(statement, 0)
+                let categoryName = text(at: 1, from: statement)
+                let spent = sqlite3_column_double(statement, 2)
+                let allocated = sqlite3_column_double(statement, 3)
+
+                spentBySession[sessionID, default: [:]][categoryName] = spent
+                allocatedBySession[sessionID, default: [:]][categoryName] = allocated
+            }
+        }
+
+        let rows = sessions.map { session in
+            OverallStatisticsSessionRow(
+                session: session,
+                spentByCategory: spentBySession[session.id, default: [:]],
+                allocatedByCategory: allocatedBySession[session.id, default: [:]]
+            )
+        }
+
+        return OverallStatisticsSnapshot(categories: categories, sessionRows: rows)
     }
 
     private func fetchSession(id: Int64) throws -> MonthSession? {
@@ -325,6 +522,41 @@ final class SQLiteDatabase {
         }
     }
 
+    private func fetchAllSessions() throws -> [MonthSession] {
+        let sql = """
+        SELECT id, month_key, month_start, opening_budget, created_at, is_current
+        FROM sessions
+        ORDER BY month_start ASC, created_at ASC;
+        """
+
+        return try withStatement(sql) { statement in
+            var rows: [MonthSession] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                rows.append(try readSession(from: statement))
+            }
+
+            return rows
+        }
+    }
+
+    private func fetchCategory(id: Int64) throws -> CategoryDefinition {
+        let sql = """
+        SELECT id, name, kind
+        FROM categories
+        WHERE id = ?
+        LIMIT 1;
+        """
+
+        return try withStatement(sql) { statement in
+            sqlite3_bind_int64(statement, 1, id)
+            guard sqlite3_step(statement) == SQLITE_ROW else {
+                throw DatabaseError.missingCategory
+            }
+
+            return try readCategory(from: statement)
+        }
+    }
+
     private func fetchLatestSessionID() throws -> Int64? {
         let sql = """
         SELECT id
@@ -340,6 +572,49 @@ final class SQLiteDatabase {
 
             return sqlite3_column_int64(statement, 0)
         }
+    }
+
+    private func fetchExpenseCategoryNames(for sessionID: Int64) throws -> [String] {
+        let configuredNames = try fetchCategories(kind: .expense).map(\.name)
+        let sql = """
+        SELECT DISTINCT category
+        FROM entries
+        WHERE session_id = ? AND kind IN ('expense', 'allocation');
+        """
+
+        let usedNames = try withStatement(sql) { statement in
+            sqlite3_bind_int64(statement, 1, sessionID)
+            var rows: [String] = []
+
+            while sqlite3_step(statement) == SQLITE_ROW {
+                rows.append(text(at: 0, from: statement))
+            }
+
+            return rows
+        }
+
+        return Array(Set(configuredNames + usedNames))
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private func fetchOverallExpenseCategoryNames() throws -> [String] {
+        let configuredNames = try fetchCategories(kind: .expense).map(\.name)
+        let sql = """
+        SELECT DISTINCT category
+        FROM entries
+        WHERE kind IN ('expense', 'allocation');
+        """
+
+        let usedNames = try withStatement(sql) { statement in
+            var rows: [String] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                rows.append(text(at: 0, from: statement))
+            }
+            return rows
+        }
+
+        return Array(Set(configuredNames + usedNames))
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private func configureDatabase() throws {
@@ -373,8 +648,67 @@ final class SQLiteDatabase {
         );
         """
 
+        let categoriesSQL = """
+        CREATE TABLE IF NOT EXISTS categories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            created_at REAL NOT NULL
+        );
+        """
+
+        let categoryNameIndexSQL = """
+        CREATE UNIQUE INDEX IF NOT EXISTS categories_kind_name_index
+        ON categories(kind, name COLLATE NOCASE);
+        """
+
         try execute(sql: sessionsSQL)
         try execute(sql: entriesSQL)
+        try execute(sql: categoriesSQL)
+        try execute(sql: categoryNameIndexSQL)
+    }
+
+    private func seedDefaultCategoriesIfNeeded() throws {
+        for kind in CategoryKind.allCases {
+            let sql = "SELECT COUNT(*) FROM categories WHERE kind = ?;"
+            let count = try withStatement(sql) { statement in
+                sqlite3_bind_text(statement, 1, kind.rawValue, -1, transient)
+                guard sqlite3_step(statement) == SQLITE_ROW else {
+                    throw DatabaseError.execute(errorMessage)
+                }
+
+                return Int(sqlite3_column_int(statement, 0))
+            }
+
+            guard count == 0 else {
+                continue
+            }
+
+            try execute(sql: "BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                let insertSQL = """
+                INSERT INTO categories (name, kind, created_at)
+                VALUES (?, ?, ?);
+                """
+
+                for name in kind.defaultNames {
+                    try withStatement(insertSQL) { statement in
+                        sqlite3_bind_text(statement, 1, name, -1, transient)
+                        sqlite3_bind_text(statement, 2, kind.rawValue, -1, transient)
+                        sqlite3_bind_double(statement, 3, Date().timeIntervalSince1970)
+
+                        guard sqlite3_step(statement) == SQLITE_DONE else {
+                            throw DatabaseError.execute(errorMessage)
+                        }
+                    }
+                }
+
+                try execute(sql: "COMMIT;")
+            } catch {
+                try? execute(sql: "ROLLBACK;")
+                throw error
+            }
+        }
     }
 
     private func execute(sql: String) throws {
@@ -404,6 +738,18 @@ final class SQLiteDatabase {
             openingBudget: sqlite3_column_double(statement, 3),
             createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4)),
             isCurrent: sqlite3_column_int(statement, 5) == 1
+        )
+    }
+
+    private func readCategory(from statement: OpaquePointer) throws -> CategoryDefinition {
+        guard let kind = CategoryKind(rawValue: text(at: 2, from: statement)) else {
+            throw DatabaseError.execute("Unsupported category type found in the database.")
+        }
+
+        return CategoryDefinition(
+            id: sqlite3_column_int64(statement, 0),
+            name: text(at: 1, from: statement),
+            kind: kind
         )
     }
 

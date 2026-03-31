@@ -6,6 +6,7 @@ final class AppState: ObservableObject {
     enum ActiveSheet: String, Identifiable {
         case newSession
         case newEntry
+        case categoryManager
 
         var id: String { rawValue }
     }
@@ -15,9 +16,14 @@ final class AppState: ObservableObject {
     @Published var currentSession: MonthSession?
     @Published var overview: SessionOverview?
     @Published var statistics: StatisticsSnapshot?
+    @Published var overallStatistics: OverallStatisticsSnapshot?
     @Published var recentEntries: [BudgetEntry] = []
+    @Published var expenseCategories: [CategoryDefinition] = []
+    @Published var incomeCategories: [CategoryDefinition] = []
     @Published var activeSheet: ActiveSheet?
     @Published var errorMessage: String?
+    @Published private(set) var latestEntryFeedback: EntrySaveFeedback?
+    @Published private(set) var entryFeedbackCounter = 0
 
     init(databaseFactory: () throws -> SQLiteDatabase = { try SQLiteDatabase() }) {
         do {
@@ -34,12 +40,16 @@ final class AppState: ObservableObject {
 
     func refresh() {
         do {
+            expenseCategories = try database.fetchCategories(kind: .expense)
+            incomeCategories = try database.fetchCategories(kind: .income)
             currentSession = try database.fetchCurrentSession()
+            overallStatistics = try database.fetchOverallStatistics()
 
             guard let session = currentSession else {
                 overview = nil
                 statistics = nil
                 recentEntries = []
+                errorMessage = nil
                 return
             }
 
@@ -52,26 +62,101 @@ final class AppState: ObservableObject {
         }
     }
 
-    func createSession(month: Date, openingBudget: Double) {
+    func createSession(month: Date, openingBudget: Double) -> Bool {
         do {
             let monthStart = Calendar.current.monthStart(for: month)
             _ = try database.createSession(monthStart: monthStart, openingBudget: openingBudget)
             activeSheet = nil
             refresh()
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 
-    func addEntry(_ draft: EntryDraft) {
+    func addEntry(_ draft: EntryDraft) -> Bool {
         guard let session = currentSession else {
             errorMessage = "Create a month session before adding entries."
-            return
+            return false
         }
 
         do {
-            _ = try database.insertEntry(sessionID: session.id, draft: draft)
+            let entry = try database.insertEntry(sessionID: session.id, draft: draft)
+            latestEntryFeedback = EntrySaveFeedback(
+                title: entry.title,
+                categoryName: entry.category,
+                amount: entry.amount
+            )
+            entryFeedbackCounter += 1
+            EntrySuccessFeedbackPlayer.shared.play()
             activeSheet = nil
+            refresh()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func budgetOverrunWarning(for draft: EntryDraft) -> BudgetOverrunWarning? {
+        guard draft.kind == .expense, let session = currentSession else {
+            return nil
+        }
+
+        do {
+            let status = try database.fetchBudgetStatus(sessionID: session.id, categoryName: draft.categoryName)
+            let warning = BudgetOverrunWarning(
+                categoryName: status.categoryName,
+                allocated: status.allocated,
+                spent: status.spent,
+                incomingExpense: draft.amount
+            )
+
+            return warning.projectedSpent > warning.allocated ? warning : nil
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func createCategory(name: String, kind: CategoryKind) -> Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            errorMessage = "Category names cannot be empty."
+            return false
+        }
+
+        do {
+            _ = try database.createCategory(name: trimmedName, kind: kind)
+            refresh()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func renameCategory(_ category: CategoryDefinition, to newName: String) -> Bool {
+        let trimmedName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            errorMessage = "Category names cannot be empty."
+            return false
+        }
+
+        do {
+            try database.renameCategory(id: category.id, to: trimmedName)
+            refresh()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func deleteCategory(_ category: CategoryDefinition) {
+        do {
+            try database.deleteCategory(id: category.id)
             refresh()
         } catch {
             errorMessage = error.localizedDescription
@@ -99,6 +184,10 @@ final class AppState: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    func clearEntryFeedback() {
+        latestEntryFeedback = nil
     }
 
     func dismissError() {

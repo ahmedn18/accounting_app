@@ -2,31 +2,42 @@ import Charts
 import SwiftUI
 
 struct StatisticsView: View {
-    let statistics: StatisticsSnapshot?
-    let overview: SessionOverview?
+    @ObservedObject var appState: AppState
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if let overview {
+                if let overview = appState.overview {
                     StatisticsSummaryCard(overview: overview)
                 }
 
-                if let statistics, !statistics.expenseShares.isEmpty {
-                    ExpenseChartCard(expenseShares: statistics.expenseShares)
-                } else {
-                    EmptyStatsCard()
-                }
+                if let statistics = appState.statistics {
+                    if statistics.expenseShares.isEmpty {
+                        EmptyStatsCard()
+                    } else {
+                        ExpenseChartCard(expenseShares: statistics.expenseShares)
+                    }
 
-                if let statistics {
                     CategoryRemainingCard(rows: statistics.remainingByCategory)
                     TopCategoriesCard(rows: statistics.topExpenseCategories)
+                } else {
+                    EmptyStatsCard()
                 }
             }
             .padding(20)
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Statistics")
+        .toolbar {
+            if let overallStatistics = appState.overallStatistics,
+               !overallStatistics.sessionRows.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink("Overall") {
+                        OverallStatisticsView(statistics: overallStatistics)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -63,7 +74,7 @@ private struct ExpenseChartCard: View {
                     innerRadius: .ratio(0.58),
                     angularInset: 1.5
                 )
-                .foregroundStyle(by: .value("Category", item.category.rawValue))
+                .foregroundStyle(by: .value("Category", item.categoryName))
                 .annotation(position: .overlay) {
                     if item.share > 0.18 {
                         Text("\(Int(item.share * 100))%")
@@ -88,25 +99,30 @@ private struct CategoryRemainingCard: View {
             Text("Remaining by Category")
                 .font(.headline)
 
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(row.category.rawValue)
-                            .font(.body.weight(.medium))
-                        Text("Allocated \(BudgetFormatters.currency(row.allocated)) • Spent \(BudgetFormatters.currency(row.spent))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            if rows.isEmpty {
+                Text("Add budget and expense entries to compare category balances.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.categoryName)
+                                .font(.body.weight(.medium))
+                            Text("Allocated \(BudgetFormatters.currency(row.allocated)) • Spent \(BudgetFormatters.currency(row.spent))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Text(BudgetFormatters.currency(row.remaining))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(row.remaining >= 0 ? .green : .red)
                     }
 
-                    Spacer()
-
-                    Text(BudgetFormatters.currency(row.remaining))
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(row.remaining >= 0 ? .green : .red)
-                }
-
-                if index < rows.count - 1 {
-                    Divider()
+                    if index < rows.count - 1 {
+                        Divider()
+                    }
                 }
             }
         }
@@ -135,7 +151,7 @@ private struct TopCategoriesCard: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 28, alignment: .leading)
 
-                        Text(item.category.rawValue)
+                        Text(item.categoryName)
                             .font(.body.weight(.medium))
 
                         Spacer()

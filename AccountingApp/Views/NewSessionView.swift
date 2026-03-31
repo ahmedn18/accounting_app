@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct NewSessionView: View {
-    let appState: AppState
+    @ObservedObject var appState: AppState
 
     @Environment(\.dismiss) private var dismiss
     @State private var month = Date()
@@ -42,7 +42,8 @@ struct NewSessionView: View {
     }
 
     private func saveSession() {
-        appState.createSession(month: month, openingBudget: openingBudget)
-        dismiss()
+        if appState.createSession(month: month, openingBudget: openingBudget) {
+            dismiss()
+        }
     }
 }
