@@ -14,6 +14,7 @@ final class AppState: ObservableObject {
     private let database: SQLiteDatabase
 
     @Published var currentSession: MonthSession?
+    @Published var sessions: [MonthSession] = []
     @Published var overview: SessionOverview?
     @Published var statistics: StatisticsSnapshot?
     @Published var overallStatistics: OverallStatisticsSnapshot?
@@ -42,6 +43,7 @@ final class AppState: ObservableObject {
         do {
             expenseCategories = try database.fetchCategories(kind: .expense)
             incomeCategories = try database.fetchCategories(kind: .income)
+            sessions = try database.fetchSessions()
             currentSession = try database.fetchCurrentSession()
             overallStatistics = try database.fetchOverallStatistics()
 
@@ -172,14 +174,18 @@ final class AppState: ObservableObject {
         }
     }
 
-    func deleteCurrentSession() {
-        guard let session = currentSession else {
-            errorMessage = "There is no current session to delete."
-            return
-        }
-
+    func deleteSession(_ session: MonthSession) {
         do {
             try database.deleteSession(id: session.id)
+            refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func setCurrentSession(_ session: MonthSession) {
+        do {
+            try database.setCurrentSession(id: session.id)
             refresh()
         } catch {
             errorMessage = error.localizedDescription

@@ -41,7 +41,7 @@ private enum DashboardTab: Hashable {
 struct HomeView: View {
     @ObservedObject var appState: AppState
     @State private var selectedTab: DashboardTab = .home
-    @State private var isShowingSessionDeleteConfirmation = false
+    @State private var sessionPendingDeletion: MonthSession?
     @State private var entryPendingDeletion: BudgetEntry?
     @State private var visibleEntryFeedback: EntrySaveFeedback?
     @State private var isShowingEntryFeedback = false
@@ -76,7 +76,7 @@ struct HomeView: View {
                     if let overview = appState.overview {
                         SessionSummaryCard(
                             overview: overview,
-                            onDeleteSession: { isShowingSessionDeleteConfirmation = true }
+                            onDeleteSession: { sessionPendingDeletion = overview.session }
                         )
                     } else {
                         HomePlaceholderCard(
@@ -84,8 +84,16 @@ struct HomeView: View {
                             message: "Create a month session to unlock this section."
                         )
                     }
+
+                    if !appState.sessions.isEmpty {
+                        SessionsLibraryCard(
+                            sessions: appState.sessions,
+                            onSetCurrent: { appState.setCurrentSession($0) },
+                            onDeleteSession: { sessionPendingDeletion = $0 }
+                        )
+                    }
                 }
-                .navigationTitle("Current session")
+                .navigationTitle("Sessions")
                 .tag(DashboardTab.currentSession)
                 .tabItem {
                     Label("Session", systemImage: DashboardTab.currentSession.systemImage)
@@ -145,17 +153,21 @@ struct HomeView: View {
                 Text(appState.errorMessage ?? "Unknown error")
             }
             .confirmationDialog(
-                "Delete current session?",
-                isPresented: $isShowingSessionDeleteConfirmation,
+                sessionDeletionTitle,
+                isPresented: sessionDeletionBinding,
                 titleVisibility: .visible
             ) {
-                Button("Delete Session", role: .destructive) {
-                    appState.deleteCurrentSession()
+                if let session = sessionPendingDeletion {
+                    Button("Delete \(session.title)", role: .destructive) {
+                        appState.deleteSession(session)
+                        sessionPendingDeletion = nil
+                    }
                 }
                 Button("Cancel", role: .cancel) {
+                    sessionPendingDeletion = nil
                 }
             } message: {
-                Text("This removes the current month session and all entries inside it.")
+                Text(sessionDeletionMessage)
             }
             .confirmationDialog(
                 "Delete entry?",
@@ -211,6 +223,33 @@ struct HomeView: View {
                 }
             }
         )
+    }
+
+    private var sessionDeletionBinding: Binding<Bool> {
+        Binding(
+            get: { sessionPendingDeletion != nil },
+            set: { newValue in
+                if !newValue {
+                    sessionPendingDeletion = nil
+                }
+            }
+        )
+    }
+
+    private var sessionDeletionTitle: String {
+        sessionPendingDeletion?.isCurrent == true ? "Delete current session?" : "Delete session?"
+    }
+
+    private var sessionDeletionMessage: String {
+        guard let session = sessionPendingDeletion else {
+            return "This removes the selected month session and all entries inside it."
+        }
+
+        if session.isCurrent {
+            return "This removes \(session.title) and all entries inside it. The newest remaining session will become current."
+        }
+
+        return "This removes \(session.title) and all entries inside it."
     }
 
     private func presentEntryFeedback(_ feedback: EntrySaveFeedback?) {
@@ -358,6 +397,78 @@ private struct SessionSummaryCard: View {
                 MetricTile(title: "Income", value: BudgetFormatters.currency(overview.totalIncome), tint: .green)
                 MetricTile(title: "Expenses", value: BudgetFormatters.currency(overview.totalExpenses), tint: .red)
                 MetricTile(title: "Allocated", value: BudgetFormatters.currency(overview.totalAllocated), tint: .orange)
+            }
+        }
+        .padding(20)
+        .background(.background)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+}
+
+private struct SessionsLibraryCard: View {
+    let sessions: [MonthSession]
+    let onSetCurrent: (MonthSession) -> Void
+    let onDeleteSession: (MonthSession) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("All Sessions")
+                .font(.headline)
+
+            ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(session.title)
+                                .font(.body.weight(.semibold))
+
+                            if session.isCurrent {
+                                Text("Current")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.blue)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.blue.opacity(0.12))
+                                    .clipShape(Capsule())
+                            }
+                        }
+
+                        Text("Opening budget \(BudgetFormatters.currency(session.openingBudget))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Text("Created \(session.createdAt.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    VStack(alignment: .trailing, spacing: 8) {
+                        if !session.isCurrent {
+                            Button {
+                                onSetCurrent(session)
+                            } label: {
+                                Label("Set Current", systemImage: "checkmark.circle")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.blue)
+                        }
+
+                        Button(role: .destructive) {
+                            onDeleteSession(session)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+
+                if index < sessions.count - 1 {
+                    Divider()
+                }
             }
         }
         .padding(20)

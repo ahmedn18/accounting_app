@@ -1,0 +1,39 @@
+name: AccountingApp
+options:
+  bundleIdPrefix: com.ahmednader
+settings:
+  base:
+    SWIFT_VERSION: 6.0
+targets:
+  AccountingApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: AccountingApp
+    resources:
+      - path: AccountingApp/Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ahmednader.AccountingApp
+        PRODUCT_NAME: AccountingApp
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: AccountingApp
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 1.0
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lsqlite3"
+    dependencies:
+      - sdk: Charts.framework
+  AccountingAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: AccountingAppTests
+    dependencies:
+      - target: AccountingApp

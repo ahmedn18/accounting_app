@@ -6,6 +6,7 @@ enum DatabaseError: LocalizedError {
     case prepare(String)
     case execute(String)
     case missingCurrentSession
+    case missingSession
     case missingCategory
     case duplicateMonthSession
     case duplicateCategory
@@ -21,6 +22,8 @@ enum DatabaseError: LocalizedError {
             "Database operation failed: \(message)"
         case .missingCurrentSession:
             "No current session was found."
+        case .missingSession:
+            "The selected session could not be found."
         case .missingCategory:
             "The selected category could not be found."
         case .duplicateMonthSession:
@@ -71,6 +74,23 @@ final class SQLiteDatabase {
             }
 
             return try readSession(from: statement)
+        }
+    }
+
+    func fetchSessions() throws -> [MonthSession] {
+        let sql = """
+        SELECT id, month_key, month_start, opening_budget, created_at, is_current
+        FROM sessions
+        ORDER BY month_start DESC, created_at DESC;
+        """
+
+        return try withStatement(sql) { statement in
+            var rows: [MonthSession] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                rows.append(try readSession(from: statement))
+            }
+
+            return rows
         }
     }
 
@@ -304,6 +324,32 @@ final class SQLiteDatabase {
         }
     }
 
+    func setCurrentSession(id: Int64) throws {
+        guard try fetchSession(id: id) != nil else {
+            throw DatabaseError.missingSession
+        }
+
+        try execute(sql: "BEGIN IMMEDIATE TRANSACTION;")
+
+        do {
+            try execute(sql: "UPDATE sessions SET is_current = 0;")
+
+            let sql = "UPDATE sessions SET is_current = 1 WHERE id = ?;"
+            try withStatement(sql) { statement in
+                sqlite3_bind_int64(statement, 1, id)
+
+                guard sqlite3_step(statement) == SQLITE_DONE else {
+                    throw DatabaseError.execute(errorMessage)
+                }
+            }
+
+            try execute(sql: "COMMIT;")
+        } catch {
+            try? execute(sql: "ROLLBACK;")
+            throw error
+        }
+    }
+
     func deleteSession(id: Int64) throws {
         let isCurrentSession = try fetchCurrentSession()?.id == id
 
@@ -493,11 +539,18 @@ final class SQLiteDatabase {
             }
         }
 
-        let rows = sessions.map { session in
-            OverallStatisticsSessionRow(
+        let rows: [OverallStatisticsSessionRow] = sessions.compactMap { session -> OverallStatisticsSessionRow? in
+            let spent: [String: Double] = spentBySession[session.id, default: [:]]
+            let allocated: [String: Double] = allocatedBySession[session.id, default: [:]]
+
+            guard !spent.isEmpty || !allocated.isEmpty else {
+                return nil
+            }
+
+            return OverallStatisticsSessionRow(
                 session: session,
-                spentByCategory: spentBySession[session.id, default: [:]],
-                allocatedByCategory: allocatedBySession[session.id, default: [:]]
+                spentByCategory: spent,
+                allocatedByCategory: allocated
             )
         }
 

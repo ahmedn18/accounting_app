@@ -47,6 +47,15 @@ The app should contain a statistics page which has these three things:
 4. the top three categories in terms of expenses, and how much was spent
 
 
+
+## FR-05
+
+Add the ability to write mathematical expressions when making entries
+
+## FR-06 
+
+The user should be able to view and confirm how much percentage is remaining in the current category when making an expense entry. 
+
 # Non-functional requirements
 
 

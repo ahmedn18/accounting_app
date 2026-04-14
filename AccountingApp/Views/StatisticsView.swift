@@ -7,6 +7,13 @@ struct StatisticsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                NavigationLink {
+                    OverallStatisticsView(statistics: overallStatisticsSnapshot)
+                } label: {
+                    OverallStatisticsEntryCard()
+                }
+                .buttonStyle(.plain)
+
                 if let overview = appState.overview {
                     StatisticsSummaryCard(overview: overview)
                 }
@@ -28,16 +35,48 @@ struct StatisticsView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Statistics")
-        .toolbar {
-            if let overallStatistics = appState.overallStatistics,
-               !overallStatistics.sessionRows.isEmpty {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink("Overall") {
-                        OverallStatisticsView(statistics: overallStatistics)
-                    }
-                }
+    }
+
+    private var overallStatisticsSnapshot: OverallStatisticsSnapshot {
+        appState.overallStatistics ?? OverallStatisticsSnapshot(categories: [], sessionRows: [])
+    }
+}
+
+private struct OverallStatisticsEntryCard: View {
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "chart.bar.xaxis")
+                .font(.title2)
+                .foregroundStyle(.white)
+                .frame(width: 46, height: 46)
+                .background(Color.white.opacity(0.18))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Overall Statistics")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Text("Compare categories across all month sessions and open the timeline view.")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.88))
             }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.9))
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(
+                colors: [Color.indigo.opacity(0.92), Color.blue.opacity(0.82)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
 
