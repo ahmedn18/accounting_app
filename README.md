@@ -1,6 +1,6 @@
 # AccountingApp
 
-AccountingApp is a native iOS SwiftUI budget tracker that stores monthly sessions and entries in SQLite. It is designed around the requirements in [requirements.md](/Users/ahmednader/Developer/accounting_app/requirements.md) and focuses on three core workflows:
+AccountingApp is a native iOS SwiftUI budget tracker that stores monthly sessions and entries in SQLite. It is designed around the requirements in [requirements.md](requirements.md) and focuses on three core workflows:
 
 - Create a new month session.
 - Add budget, income, and expense entries to the current session.
@@ -18,6 +18,24 @@ AccountingApp is a native iOS SwiftUI budget tracker that stores monthly session
   - Total budget remaining.
   - Remaining budget for each expense category.
   - Top three expense categories.
+
+## Screenshots
+
+![AccountingApp screen preview grid](marketing-images/carousel-post/preview_grid.png)
+
+| Home | New Month Session | At a Glance |
+|---|---|---|
+| <img src="marketing-images/home_page.png" width="220" alt="AccountingApp home screen"> | <img src="marketing-images/new_month_session_panel.png" width="220" alt="New month session form"> | <img src="marketing-images/at_a_glance.png" width="220" alt="At a glance budget summary"> |
+
+| Session | New Entry | Recent Entries |
+|---|---|---|
+| <img src="marketing-images/session_panel.png" width="220" alt="Current session panel"> | <img src="marketing-images/new_entry_panel.png" width="220" alt="New budget entry form"> | <img src="marketing-images/recent_entries.png" width="220" alt="Recent accounting entries"> |
+
+| Statistics | Expense Share | Remaining Budget |
+|---|---|---|
+| <img src="marketing-images/overall_statistics_panel.png" width="220" alt="Overall statistics panel"> | <img src="marketing-images/overall_statistics_budget_remaining_expense_share_by_category.png" width="220" alt="Expense share chart by category"> | <img src="marketing-images/remaining_by_category_top_expense_categories.png" width="220" alt="Remaining budget and top expense categories"> |
+
+The full presentation-style carousel is available at [marketing-images/carousel-post/accounting-app-carousel.pdf](marketing-images/carousel-post/accounting-app-carousel.pdf).
 
 ## Tech Stack
 
