@@ -21,8 +21,6 @@ AccountingApp is a native iOS SwiftUI budget tracker that stores monthly session
 
 ## Screenshots
 
-![AccountingApp screen preview grid](marketing-images/carousel-post/preview_grid.png)
-
 | Home | New Month Session | At a Glance |
 |---|---|---|
 | <img src="marketing-images/home_page.png" width="220" alt="AccountingApp home screen"> | <img src="marketing-images/new_month_session_panel.png" width="220" alt="New month session form"> | <img src="marketing-images/at_a_glance.png" width="220" alt="At a glance budget summary"> |
